@@ -1,0 +1,95 @@
+<!DOCTYPE html>
+<html lang="zh-Hant"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex"><title>帳號管理｜花園夜市</title>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+<style>
+*{box-sizing:border-box;min-width:0}body{margin:0;background:#02212c;color:#f2f8fa;font:16px/1.55 "Noto Sans TC","PingFang TC","Microsoft JhengHei",sans-serif}
+.in{max-width:920px;margin:auto;padding:20px 16px 60px}header{display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap}
+h1{font-size:28px;margin:0}h2{font-size:21px;margin:34px 0 12px}a{color:#9fdcf0}
+.box{background:#0d4557;border-radius:12px;padding:16px}.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(190px,1fr));gap:12px}
+label{display:block;font-size:14px;color:#b5ced7}input,select{width:100%;min-height:44px;padding:8px 12px;margin-top:4px;font:inherit;color:#f2f8fa;background:#04303f;border:1px solid #3b7388;border-radius:8px}
+button{min-height:44px;padding:0 16px;border:0;border-radius:8px;font:inherit;font-weight:700;background:#fff;color:#00526b;cursor:pointer}button.red{background:#ea5445;color:#fff}button:disabled{opacity:.5}
+.row{display:flex;flex-wrap:wrap;gap:10px;align-items:center;padding:12px 0;border-top:1px solid #2a6276}.row:first-child{border:0}.row>div:first-child{flex:1 1 180px}.row select{width:auto}.off{opacity:.6}
+small{color:#b5ced7;display:block;overflow-wrap:anywhere}.msg{min-height:24px;margin:10px 0 0;font-weight:700}.bad{color:#ffb3a8}.good{color:#9be8b4}[hidden]{display:none!important}
+</style></head><body><div class="in">
+<header><h1>帳號管理</h1><a href="./">回格位地圖</a></header>
+<p id="state">載入中…</p>
+<main id="main" hidden>
+  <h2>新增帳號</h2>
+  <form class="box" id="addForm"><div class="grid">
+    <label>姓名<input id="aName" placeholder="例：王小美" maxlength="30" required></label>
+    <label>帳號（英文小寫或數字）<input id="aUser" placeholder="例：amy" pattern="[A-Za-z0-9_]{3,20}" autocapitalize="none" autocomplete="off" required></label>
+    <label>密碼（至少 8 個字）<input id="aPw" type="password" minlength="8" autocomplete="new-password" required></label>
+    <label>權限<select id="aRole"><option value="staff">管理室：格位、攤商、車輛</option><option value="viewer">只看攤商資料</option><option value="admin">管理員：全部，含帳號管理</option></select></label>
+  </div><button style="margin-top:14px">新增</button></form>
+  <p class="msg" id="msg" role="status"></p>
+  <h2>所有帳號</h2><div class="box" id="list"></div>
+  <form class="box" id="pwForm" hidden style="margin-top:12px"><label><span id="pwFor"></span>的新密碼（至少 8 個字）<input id="pwNew" type="password" minlength="8" autocomplete="new-password" required></label><p style="margin:12px 0 0"><button>儲存新密碼</button> <button type="button" id="pwCancel">取消</button></p></form>
+  <h2>操作紀錄</h2>
+  <div class="grid"><label>找人<select id="fWho"><option value="">全部的人</option></select></label><label>動作<select id="fAct"><option value="">全部動作</option><option>登入</option><option>新增</option><option>修改</option><option>刪除</option></select></label><label>關鍵字（格位、車牌、攤名）<input id="fQ" placeholder="例：一排 5"></label></div>
+  <div class="box" id="log" style="margin-top:12px"></div><p><button id="more">看更早的紀錄</button></p>
+</main></div>
+<script>{
+const URL_='https://evzqyplqbdrzikkvjtvh.supabase.co',KEY='eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImV2enF5cGxxYmRyemlra3ZqdHZoIiwicm9sZSI6ImFub24iLCJpYXQiOjE3NzkzODQ2MDAsImV4cCI6MjA5NDk2MDYwMH0.6GBy9iaanu3-ghBaJGdcFRQfOuMaDtP2RouwUIgMEek';
+const sb=supabase.createClient(URL_,KEY,{auth:{storage:sessionStorage,persistSession:true,autoRefreshToken:true,detectSessionInUrl:false}});
+const $=id=>document.getElementById(id),el=(t,x,c)=>{const e=document.createElement(t);if(x!=null)e.textContent=x;if(c)e.className=c;return e};
+const ROLE={admin:'管理員',staff:'管理室',viewer:'只看攤商'},TABLE={stalls:'格主',vendors:'攤商',vehicles:'車輛',staff:'帳號'},
+DAY={thu:'週四',fri:'週五',sat:'週六',sun:'週日'},F={name:'姓名',phone:'電話',address:'地址',stall_name:'攤名',plate:'車牌',driver_name:'司機',driver_phone:'電話',spot:'格位',products:'商品',contact_name:'聯絡人',contact_phone:'電話',photo_url:'照片',day_of_week:'星期',category:'類別',stall_type:'攤別'};
+let me,staff=[],pwId,page=0;const SIZE=50;
+const say=(t,ok)=>{$('msg').textContent=t;$('msg').className='msg '+(ok?'good':'bad')};
+const call=async b=>{
+  const ses=(await sb.auth.getSession()).data.session;
+  if(!ses){location.href='./';return false}
+  try{
+    const r=await fetch(URL_+'/functions/v1/staff-admin',{method:'POST',headers:{apikey:KEY,Authorization:'Bearer '+ses.access_token,'Content-Type':'application/json'},body:JSON.stringify(b)});
+    const o=await r.json();if(!o.ok)say(o.message||'沒有成功');return !!o.ok;
+  }catch(e){say('連線失敗，請再試一次');return false}
+};
+const loadStaff=async()=>{
+  const r=await sb.from('staff').select('*').order('created_at');if(r.error){say('帳號讀取失敗');return}
+  staff=r.data;const box=$('list');box.replaceChildren();
+  const who=$('fWho').value;$('fWho').replaceChildren(new Option('全部的人',''),...staff.map(s=>new Option(s.display_name,s.user_id)),new Option('公開表單','form'));$('fWho').value=who;
+  for(const s of staff){
+    const row=el('div',null,'row'+(s.active?'':' off')),info=el('div');info.append(el('b',s.display_name),el('small','帳號 '+s.username+(s.active?'':'（已停用）')));row.append(info);
+    if(s.user_id===me.user_id)row.append(el('span','管理員（你）'));
+    else{
+      const sel=el('select');sel.setAttribute('aria-label',s.display_name+'的權限');for(const k in ROLE)sel.add(new Option(ROLE[k],k));sel.value=s.role;
+      sel.onchange=async()=>{sel.disabled=true;if(await call({action:'update',user_id:s.user_id,role:sel.value}))say('已更新 '+s.display_name+' 的權限',1);loadStaff();loadLog(true)};
+      const off=el('button',s.active?'停用':'恢復',s.active?'red':'');off.onclick=async()=>{off.disabled=true;if(await call({action:'update',user_id:s.user_id,active:!s.active}))say(s.display_name+(s.active?' 已停用':' 已恢復'),1);loadStaff();loadLog(true)};
+      row.append(sel,off);
+    }
+    const pw=el('button','改密碼');pw.onclick=()=>{pwId=s.user_id;$('pwFor').textContent=s.display_name;$('pwForm').hidden=false;$('pwNew').value='';$('pwNew').focus()};row.append(pw);box.append(row);
+  }
+};
+const diff=r=>{
+  const o=r.old_data||{},n=r.new_data||{};
+  return Object.keys(F).filter(k=>(o[k]||'')!==(n[k]||'')).map(k=>r.action==='修改'?F[k]+'：'+(o[k]||'空白')+' → '+(n[k]||'空白'):F[k]+'：'+(n[k]||o[k])).join('；');
+};
+const loadLog=async reset=>{
+  if(reset)page=0;
+  let q=sb.from('audit_log').select('*').order('id',{ascending:false}).range(page*SIZE,page*SIZE+SIZE-1);
+  const w=$('fWho').value,k=$('fQ').value.trim().replace(/[%,()*]/g,'');
+  if(w==='form')q=q.eq('user_name','公開表單');else if(w)q=q.eq('user_id',w);
+  if($('fAct').value)q=q.eq('action',$('fAct').value);if(k)q=q.ilike('record','%'+k+'%');
+  const r=await q;if(r.error){say('紀錄讀取失敗');return}
+  if(reset)$('log').replaceChildren();
+  for(const x of r.data){
+    const row=el('div',null,'row'),d=el('div');
+    const rec=(x.record||'').replace(/ (thu|fri|sat|sun)$/,(m,y)=>' '+DAY[y]);
+    d.append(el('b',x.user_name+' '+x.action+(x.action==='登入'?'':' '+(TABLE[x.table_name]||''))+' '+rec),el('small',new Date(x.at).toLocaleString('zh-TW',{timeZone:'Asia/Taipei',hour12:false})+(x.old_data||x.new_data?'　'+diff(x):'')));row.append(d);$('log').append(row);
+  }
+  if(!$('log').children.length)$('log').append(el('p','沒有符合的紀錄'));
+  $('more').hidden=r.data.length<SIZE;
+};
+$('addForm').onsubmit=async e=>{e.preventDefault();const b=e.submitter||$('addForm').querySelector('button');b.disabled=true;
+  if(await call({action:'create',username:$('aUser').value.trim(),display_name:$('aName').value.trim(),password:$('aPw').value,role:$('aRole').value})){say('已新增 '+$('aName').value,1);$('addForm').reset();loadStaff();loadLog(true)}b.disabled=false};
+$('pwForm').onsubmit=async e=>{e.preventDefault();if(await call({action:'password',user_id:pwId,password:$('pwNew').value})){say('密碼已更新',1);$('pwForm').hidden=true;loadLog(true)}$('pwNew').value=''};
+$('pwCancel').onclick=()=>{$('pwForm').hidden=true};$('more').onclick=()=>{page++;loadLog()};
+let t;$('fWho').onchange=$('fAct').onchange=()=>loadLog(true);$('fQ').oninput=()=>{clearTimeout(t);t=setTimeout(()=>loadLog(true),400)};
+(async()=>{
+  const ses=(await sb.auth.getSession()).data.session;if(!ses){$('state').innerHTML='請先到<a href="./">格位地圖</a>登入，再按「帳號管理」。';return}
+  const r=await sb.from('staff').select('*').eq('user_id',ses.user.id).maybeSingle();
+  if(!r.data||!r.data.active||r.data.role!=='admin'){$('state').textContent='只有管理員可以看這一頁。';return}
+  me=r.data;$('state').hidden=true;$('main').hidden=false;loadStaff();loadLog(true);
+})().catch(()=>{$('state').textContent='連線失敗，請重新整理。'});
+}</script></body></html>
