@@ -322,6 +322,12 @@ body.role-viewer .vdr-actions,body.role-viewer .csv-hide-mobile{display:none!imp
   <div id="vdrEditBox">
     <div class="vdr-edit-title">✏️ 編輯攤商資料</div>
     <input type="hidden" id="vdr-edit-id">
+    <div class="vdr-edit-field"><label>攤位</label>
+      <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px">
+        <select id="ve-row" aria-label="排" onchange="fillVeNums()" style="width:100%;background:var(--sur2);border:1px solid var(--bdr);border-radius:6px;color:var(--tx);font-family:'Noto Sans TC',sans-serif;font-size:16px;padding:8px 10px;"></select>
+        <select id="ve-num" aria-label="號碼" style="width:100%;background:var(--sur2);border:1px solid var(--bdr);border-radius:6px;color:var(--tx);font-family:'Noto Sans TC',sans-serif;font-size:16px;padding:8px 10px;"></select>
+      </div>
+    </div>
     <div class="vdr-edit-field"><label>攤名</label><input type="text" id="ve-name" placeholder="攤名"></div>
     <div class="vdr-edit-field"><label>販售商品</label><input type="text" id="ve-products" placeholder="販售商品"></div>
     <div class="vdr-edit-field"><label>簡介</label><textarea id="ve-desc" placeholder="攤位簡介"></textarea></div>
@@ -1723,7 +1729,23 @@ function openVdrEditById(id){
   if(!v){ alert('找不到資料'); return; }
   openVdrEdit(v._raw||v);
 }
+/* 攤位可選的號碼，和攤商登錄表單一致 */
+const VE_STALLS={'一排':32,'二排':32,'三排':32,'四排':32,'五排':32,'六排':32,'七排':32,'八排':32,'九排':32,'十排':32,'十一排':32,'十二排':32,'13排':47,'十四排':36,'15排':29,'十六排':43,'十七排':43,'十八排':44,'十九排':45,'二十排':46,'二十一排':46,'二十二排':46,'二十三排':6,'24排':5,'25排':5,'26排':5,'27排':5,'28排':5,'29排':5,'30排':5,'31排':5,'32排':5,'33排':5,'34排':5,'35排':['1','2','3','3.5','4'],'36排':7,'37排':5,'A排':32,'B排':32};
+let veOld=null;
+function fillVeNums(want){
+  const row=document.getElementById('ve-row').value,sel=document.getElementById('ve-num'),n=VE_STALLS[row];
+  const list=Array.isArray(n)?n.slice():Array.from({length:n||0},(_,i)=>String(i+1));
+  if(want&&list.indexOf(want)===-1)list.push(want);
+  sel.replaceChildren(new Option('選號碼',''),...list.map(x=>new Option(x+'號',x)));
+  sel.value=want||'';
+}
 function openVdrEdit(v){
+  veOld={row:v.row_number||'',num:v.stall_number||'',days:v.day_of_week||''};
+  const rows=Object.keys(VE_STALLS);
+  if(veOld.row&&rows.indexOf(veOld.row)===-1)rows.push(veOld.row);
+  document.getElementById('ve-row').replaceChildren(...rows.map(x=>new Option(x,x)));
+  document.getElementById('ve-row').value=veOld.row;
+  fillVeNums(veOld.num);
   document.getElementById('vdr-edit-id').value=v.id||'';
   document.getElementById('ve-name').value=v.stall_name||'';
   document.getElementById('ve-products').value=v.products||'';
@@ -1746,6 +1768,14 @@ function closeVdrEdit(){
 async function saveVdrEdit(){
   const id=document.getElementById('vdr-edit-id').value;
   if(!id){showVdrEditStatus('找不到資料ID','red');return;}
+  const row=document.getElementById('ve-row').value,num=document.getElementById('ve-num').value;
+  if(!row||!num){showVdrEditStatus('請選擇攤位的排和號碼','red');return;}
+  const oldKey=veOld.row+'|'+veOld.num,newKey=row+'|'+num,moved=newKey!==oldKey;
+  if(moved){
+    const days=veOld.days.split('、');
+    const other=(vendorData[newKey]||[]).find(x=>x.id!==id&&(x._raw.day_of_week||'').split('、').some(d=>days.indexOf(d)!==-1));
+    if(other&&!confirm(row+' '+num+'號 同一天已經有「'+other._raw.stall_name+'」，仍然要改過去嗎？'))return;
+  }
   const updates={
     stall_name:document.getElementById('ve-name').value.trim()||null,
     products:document.getElementById('ve-products').value.trim()||null,
@@ -1758,14 +1788,34 @@ async function saveVdrEdit(){
     category:document.getElementById('ve-category').value||null,
     stall_type:document.getElementById('ve-type').value||null,
   };
+  if(moved){updates.row_number=row;updates.stall_number=num;}
   showVdrEditStatus('儲存中…','');
   try{
     const res=await supaFetch('/vendors?id=eq.'+id,'PATCH',updates);
     if(!res.ok)throw new Error('HTTP '+res.status);
     showVdrEditStatus('✅ 儲存成功','green');
     await loadVendors();
+    if(moved){
+      await moveVehicleKey(updates.plate,oldKey,newKey);
+      const p=pk(newKey);
+      selKey=newKey;selectStall(newKey,p[0],p[1]);
+      showToast('✅ 已改到 '+fk(newKey));
+    }
     setTimeout(closeVdrEdit,800);
   }catch(e){showVdrEditStatus('❌ 儲存失敗：'+e.message,'red');}
+}
+/* 攤商換攤位時，他填的那台車跟著換 */
+async function moveVehicleKey(plate,oldKey,newKey){
+  const q=(plate||'').toUpperCase().replace(/[^A-Z0-9]/g,'');
+  await loadVehicles();
+  const v=q&&vehicles.find(x=>x.plate===q);
+  if(!v||(v.stall_keys||[]).indexOf(oldKey)===-1)return;
+  if((vendorData[oldKey]||[]).some(x=>x.plate===q))return;
+  const taken=vehicles.some(x=>x.id!==v.id&&(x.stall_keys||[]).indexOf(newKey)!==-1);
+  const keys=v.stall_keys.filter(k=>k!==oldKey&&k!==newKey);
+  if(!taken)keys.push(newKey);
+  const r=await supaFetch('/vehicles?id=eq.'+v.id,'PATCH',{stall_keys:keys});
+  if(r.ok)v.stall_keys=keys;
 }
 function confirmDeleteVdr(id){
   if(!confirm('確定要刪除這筆攤商資料？此操作無法復原。'))return;
