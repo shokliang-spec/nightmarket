@@ -327,6 +327,7 @@ body.role-viewer .vdr-actions,body.role-viewer .csv-hide-mobile{display:none!imp
     <div class="vdr-edit-field"><label>簡介</label><textarea id="ve-desc" placeholder="攤位簡介"></textarea></div>
     <div class="vdr-edit-field"><label>聯絡人</label><input type="text" id="ve-contact-name" placeholder="聯絡人姓名"></div>
     <div class="vdr-edit-field"><label>電話</label><input type="tel" id="ve-phone" placeholder="聯絡電話"></div>
+    <div class="vdr-edit-field"><label>車牌</label><input type="text" id="ve-plate" placeholder="例：ABC1234"></div>
     <div class="vdr-edit-field"><label>Line ID</label><input type="text" id="ve-line" placeholder="Line ID"></div>
     <div class="vdr-edit-field"><label>Instagram</label><input type="text" id="ve-ig" placeholder="@帳號"></div>
     <div class="vdr-edit-field"><label>類別</label>
@@ -998,6 +999,7 @@ function renderPanel(key,rowId,num){
       if(v.description)vhtml+='<div class="vdr-row"><span class="vdr-lbl">簡介</span><span class="vdr-val">'+v.description+'</span></div>';
       if(v.contact_name)vhtml+='<div class="vdr-row"><span class="vdr-lbl">聯絡人</span><span class="vdr-val">'+v.contact_name+'</span></div>';
       if(v.contact_phone)vhtml+='<div class="vdr-row"><span class="vdr-lbl">電話</span><span class="vdr-val">'+v.contact_phone+'</span></div>';
+      if(v.plate)vhtml+='<div class="vdr-row"><span class="vdr-lbl">車牌</span><span class="vdr-val">'+v.plate+'</span></div>';
       if(v.line_id)vhtml+='<div class="vdr-row"><span class="vdr-lbl">Line</span><span class="vdr-val">'+v.line_id+'</span></div>';
       if(socials)vhtml+='<div class="social-links">'+socials+'</div>';
       if(v.photo_url)vhtml+='<div style="margin-top:8px"><img src="'+v.photo_url+'" class="vdr-photo" onclick="openLightbox(\''+v.photo_url+'\')"></div>';
@@ -1246,7 +1248,8 @@ function vehicleHtml(key){
   if(!me||me.role==='viewer')return '';
   var owners=DAYS.map(function(d){return data[key]&&data[key][d]?(data[key][d].name||'').trim():'';}).filter(Boolean);
   var linked=vehicles.filter(function(v){return (v.stall_keys||[]).indexOf(key)!==-1;});
-  var maybe=vehicles.filter(function(v){return !(v.stall_keys||[]).length&&owners.indexOf((v.driver_name||'').trim())!==-1;});
+  var plates=(vendorData[key]||[]).map(function(x){return x.plate;}).filter(Boolean);
+  var maybe=vehicles.filter(function(v){return (v.stall_keys||[]).indexOf(key)===-1&&(plates.indexOf(v.plate)!==-1||(!(v.stall_keys||[]).length&&owners.indexOf((v.driver_name||'').trim())!==-1));});
   function row(v,btn){
     return '<div style="margin-bottom:8px;padding-bottom:8px;border-bottom:1px solid rgba(56,139,253,.15)">'+
       '<div class="vdr-row"><span class="vdr-lbl">車牌</span><span class="vdr-val" style="font-weight:700;font-size:16px">'+esc(v.plate)+(v.is_temp?' <span class="vdr-day">臨時</span>':'')+'</span></div>'+
@@ -1254,9 +1257,10 @@ function vehicleHtml(key){
       '<div class="vdr-row"><span class="vdr-lbl">攤名</span><span class="vdr-val">'+esc(v.stall_name)+'</span></div>'+btn+'</div>';
   }
   var h='<div class="vdr-section"><div class="vdr-section-title">🚗 車輛</div>';
+  if(linked.length>1)h+='<div style="color:var(--acc);font-size:13px;margin-bottom:8px">⚠️ 這格有 '+linked.length+' 台車，一個攤位限一台</div>';
   h+=linked.map(function(v){return row(v,'<button class="btn-vdr-erase" onclick="unlinkVehicle('+v.id+',\''+key+'\')">移出這格</button>');}).join('');
   if(!linked.length)h+='<div style="color:var(--tx2);font-size:13px;margin-bottom:8px">還沒有車輛</div>';
-  if(maybe.length)h+='<div style="color:var(--acc);font-size:13px;margin:6px 0">可能是這格的車（司機和格主同名）</div>'+
+  if(maybe.length)h+='<div style="color:var(--acc);font-size:13px;margin:6px 0">可能是這格的車（攤商填的車牌，或司機和格主同名）</div>'+
     maybe.map(function(v){return row(v,'<button class="btn-vdr-edit" onclick="linkVehicle('+v.id+',\''+key+'\')">✓ 是這格的車</button>');}).join('');
   h+='<div style="display:flex;gap:6px"><input class="fi" style="flex:1;min-width:0" placeholder="輸入車牌加到這格" onkeydown="if(event.key===\'Enter\')addPlate(this,\''+key+'\')"><button class="btn-vdr-edit" onclick="addPlate(this.previousElementSibling,\''+key+'\')">加入</button></div></div>';
   return h;
@@ -1273,6 +1277,8 @@ async function setVehicleKeys(id,keys,ok){
 }
 function linkVehicle(id,key){
   var v=vehicles.find(function(x){return x.id===id;});
+  var other=vehicles.filter(function(x){return x.id!==id&&(x.stall_keys||[]).indexOf(key)!==-1;});
+  if(other.length){showToast('這格已經有 '+other[0].plate+'，請先移出再換');return;}
   if(v&&(v.stall_keys||[]).indexOf(key)===-1)setVehicleKeys(id,(v.stall_keys||[]).concat(key),'✅ '+v.plate+' 已加到 '+fk(key));
 }
 function unlinkVehicle(id,key){
@@ -1338,6 +1344,7 @@ function openMobileSheet(key,rowId,num){
       if(v.products)mvhtml+='<div class="vdr-row"><span class="vdr-lbl">商品</span><span class="vdr-val">'+v.products+'</span></div>';
       if(v.contact_name)mvhtml+='<div class="vdr-row"><span class="vdr-lbl">聯絡人</span><span class="vdr-val">'+v.contact_name+'</span></div>';
       if(v.contact_phone)mvhtml+='<div class="vdr-row"><span class="vdr-lbl">電話</span><span class="vdr-val">'+v.contact_phone+'</span></div>';
+      if(v.plate)mvhtml+='<div class="vdr-row"><span class="vdr-lbl">車牌</span><span class="vdr-val">'+v.plate+'</span></div>';
       if(v.photo_url)mvhtml+='<div style="margin-top:8px"><img src="'+v.photo_url+'" class="vdr-photo" onclick="openLightbox(\''+v.photo_url+'\')"></div>';
       mvhtml+='</div>';
     });
@@ -1723,6 +1730,7 @@ function openVdrEdit(v){
   document.getElementById('ve-desc').value=v.description||'';
   document.getElementById('ve-contact-name').value=v.contact_name||'';
   document.getElementById('ve-phone').value=v.contact_phone||'';
+  document.getElementById('ve-plate').value=v.plate||'';
   document.getElementById('ve-line').value=v.line_id||'';
   document.getElementById('ve-ig').value=v.instagram||'';
   document.getElementById('ve-category').value=v.category||'';
@@ -1744,6 +1752,7 @@ async function saveVdrEdit(){
     description:document.getElementById('ve-desc').value.trim()||null,
     contact_name:document.getElementById('ve-contact-name').value.trim()||null,
     contact_phone:document.getElementById('ve-phone').value.trim()||null,
+    plate:document.getElementById('ve-plate').value.trim()||null,
     line_id:document.getElementById('ve-line').value.trim()||null,
     instagram:document.getElementById('ve-ig').value.trim()||null,
     category:document.getElementById('ve-category').value||null,

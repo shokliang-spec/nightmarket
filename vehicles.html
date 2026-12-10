@@ -25,15 +25,17 @@ const URL_='https://evzqyplqbdrzikkvjtvh.supabase.co',KEY='eyJhbGciOiJIUzI1NiIsI
 const sb=supabase.createClient(URL_,KEY,{auth:{storage:sessionStorage,persistSession:true,autoRefreshToken:true,detectSessionInUrl:false}});
 const $=id=>document.getElementById(id),el=(t,x,c)=>{const e=document.createElement(t);if(x!=null)e.textContent=x;if(c)e.className=c;return e};
 const ROWS={'一排':32,'二排':32,'三排':32,'四排':32,'五排':32,'六排':32,'七排':32,'八排':32,'九排':32,'十排':32,'十一排':32,'十二排':32,'13排':47,'十四排':36,'15排':29,'十六排':43,'十七排':43,'十八排':44,'十九排':45,'二十排':46,'二十一排':46,'二十二排':46,'二十三排':6,'24排':5,'25排':5,'26排':5,'27排':5,'28排':5,'29排':5,'30排':5,'31排':5,'32排':5,'33排':5,'34排':5,'35排':4,'36排':7,'37排':5,'A排':32,'B排':32};
-let cars=[],byName={},byPhone={},tab='sug',n=30;
+let cars=[],byName={},byPhone={},byPlate={},tab='sug',n=30;
 const digits=s=>(s||'').replace(/\D/g,'');
 const label=keys=>{const g={};keys.forEach(k=>{const [r,x]=k.split('|');(g[r]=g[r]||[]).push(x==='z'?'':r==='35排'&&x==='4'?'3.5':x)});return Object.keys(g).map(r=>r+(g[r][0]?' '+g[r].sort((a,b)=>a-b).join('、')+'號':'')).join('；')};
 const say=(t,ok)=>{$('msg').textContent=t;$('msg').className='msg '+(ok?'good':'bad')};
 const all=async(t,c,o)=>{let a=[];for(let i=0;;i+=1000){const r=await sb.from(t).select(c).order(o).range(i,i+999);if(r.error)throw r.error;a=a.concat(r.data);if(r.data.length<1000)return a}};
-const sug=v=>{const p=byPhone[digits(v.driver_phone)],m=byName[(v.driver_name||'').trim()];return p?{keys:[...p],why:'電話和攤商登錄相同'}:m?{keys:[...m],why:'司機和格主同名'}:null};
+const sug=v=>{const p=byPhone[digits(v.driver_phone)],m=byName[(v.driver_name||'').trim()];const c=byPlate[v.plate];return c?{keys:[...c],why:'攤商自己填的車牌'}:p?{keys:[...p],why:'電話和攤商登錄相同'}:m?{keys:[...m],why:'司機和格主同名'}:null};
 const linked=v=>(v.stall_keys||[]).length>0,home=v=>/住戶|辦公室/.test((v.stall_name||'')+(v.spot||''));
 const groups={sug:['有建議',v=>!linked(v)&&!home(v)&&sug(v)],none:['沒有建議',v=>!linked(v)&&!home(v)&&!sug(v)],done:['已配對',linked],home:['住戶、同事',v=>!linked(v)&&home(v)]};
 const save=async(v,keys,btn)=>{
+  const taken=cars.find(o=>o.id!==v.id&&(o.stall_keys||[]).some(k=>keys.includes(k)));
+  if(taken)return say(label(taken.stall_keys.filter(k=>keys.includes(k)))+' 已經有 '+taken.plate+'，一個攤位限一台。要換車請先取消那台的配對');
   btn.disabled=true;
   const r=await sb.from('vehicles').update({stall_keys:keys}).eq('id',v.id).select('id');
   if(r.error||!r.data.length){say('沒有存到，請再試一次');btn.disabled=false;return}
@@ -66,10 +68,11 @@ $('q').oninput=()=>{n=30;draw()};$('more').onclick=()=>{n+=30;draw()};
   const ses=(await sb.auth.getSession()).data.session;if(!ses){$('state').innerHTML='請先到<a href="./">格位地圖</a>登入，再按「車輛配對」。';return}
   const r=await sb.from('staff').select('role,active').eq('user_id',ses.user.id).maybeSingle();
   if(!r.data||!r.data.active||r.data.role==='viewer'){$('state').textContent='你的帳號沒有車輛權限。';return}
-  const [c,s,v]=await Promise.all([all('vehicles','id,plate,stall_name,spot,driver_name,driver_phone,stall_keys','id'),all('stalls','id,stall_key,name','id'),all('vendors','id,row_number,stall_number,contact_phone,is_active','id')]);
+  const [c,s,v]=await Promise.all([all('vehicles','id,plate,stall_name,spot,driver_name,driver_phone,stall_keys','id'),all('stalls','id,stall_key,name','id'),all('vendors','id,row_number,stall_number,contact_phone,plate,is_active','id')]);
   cars=c;
   s.forEach(x=>{const m=(x.name||'').trim();if(m&&x.stall_key)(byName[m]=byName[m]||new Set()).add(x.stall_key)});
   v.forEach(x=>{const p=digits(x.contact_phone);if(x.is_active&&p.length>=8)(byPhone[p]=byPhone[p]||new Set()).add(x.row_number+'|'+x.stall_number)});
+  v.forEach(x=>{if(x.is_active&&x.plate)(byPlate[x.plate]=byPlate[x.plate]||new Set()).add(x.row_number+'|'+x.stall_number)});
   $('state').hidden=true;$('main').hidden=false;draw();
 })().catch(()=>{$('state').textContent='連線失敗，請重新整理。'});
 }</script></body></html>
