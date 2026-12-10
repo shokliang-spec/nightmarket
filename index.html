@@ -422,7 +422,7 @@ body.role-viewer .vdr-actions,body.role-viewer .csv-hide-mobile{display:none!imp
     <div style="display:flex;align-items:center;gap:6px;flex:1;min-width:0">
       <div class="swrap" style="flex:1;min-width:0">
         <span class="sico">🔍</span>
-        <input class="sinput" id="si" type="text" placeholder="搜尋姓名..." onkeydown="if(event.key==='Enter')doSearch()">
+        <input class="sinput" id="si" type="text" placeholder="搜尋姓名、車牌..." onkeydown="if(event.key==='Enter')doSearch()">
         <div class="sres" id="sr"></div>
       </div>
       <button class="qfbtn" onclick="doSearch()" style="flex-shrink:0">搜尋</button>
@@ -440,7 +440,7 @@ body.role-viewer .vdr-actions,body.role-viewer .csv-hide-mobile{display:none!imp
     
     <button class="qfbtn csv-hide-mobile" style="background:#1a7f3c;color:#fff" onclick="openCSV()">📥 <span class="bulk-btn-text">CSV 匯入</span></button>
     <button class="qfbtn mobile-map-btn" style="background:var(--sur2);border:1px solid var(--bdr);color:var(--tx)" onclick="toggleMap()">🗺 地圖</button>
-    <span class="who"><span id="whoName"></span><a id="staffLink" href="staff.html" style="display:none">帳號管理</a><button onclick="doLogout()">登出</button></span>
+    <span class="who"><span id="whoName"></span><a id="carLink" href="vehicles.html" style="display:none">車輛配對</a><a id="staffLink" href="staff.html" style="display:none">帳號管理</a><button onclick="doLogout()">登出</button></span>
   </div>
 </header>
 
@@ -1020,7 +1020,7 @@ function renderPanel(key,rowId,num){
     ${oss}`;
   document.getElementById('pb').innerHTML=`
     <div class="drws">${ds}</div>
-    `+ownerHtml+vhtml;
+    `+ownerHtml+vhtml+vehicleHtml(key);
 }
 
 function fk(key){const[r,n]=pk(key);return n==='z'?r:`${r} ${n}號`}
@@ -1066,10 +1066,11 @@ document.getElementById('si').addEventListener('input',function(){
   Object.keys(data).forEach(key=>{DAYS.forEach(d=>{const i=data[key][d];if(i&&i.name){if(!owners[i.name])owners[i.name]={...i,stalls:[]};owners[i.name].stalls.push({key,day:d});}});});
   const matches=Object.entries(owners).filter(([n])=>n.includes(q));
   const DL2={'thu':'週四','fri':'週五','sat':'週六','sun':'週日'};
-  sr.innerHTML=matches.length?matches.map(([name,info])=>{
+  const plateHtml=plateResults(q);
+  sr.innerHTML=plateHtml+(matches.length?matches.map(([name,info])=>{
     const allPills=info.stalls.map(s=>`<span class="sri-pill" onclick="event.stopPropagation();document.getElementById('sr').classList.remove('open');document.getElementById('si').value='';setDay('${s.day}');selectStall('${s.key}');" style="cursor:pointer;background:var(--sur2);border:1px solid var(--bdr);border-radius:4px;padding:2px 6px;font-size:10px;display:inline-block;margin:2px">${DL2[s.day]} ${fk(s.key)}</span>`).join('');
     return`<div class="sri" onclick="hlOwner('${name}')"><div class="sri-n">${name} <span style="color:var(--tx2);font-size:10px">${info.phone||''}</span></div><div class="sri-s" style="flex-wrap:wrap">${allPills||'<span style="color:var(--tx2)">無格位資料</span>'}</div></div>`;
-  }).join(''):'<div class="sri" style="color:var(--tx2)">找不到格主</div>';
+  }).join(''):plateHtml?'':'<div class="sri" style="color:var(--tx2)">找不到格主或車牌</div>');
   sr.classList.add('open');
 });
 
@@ -1176,7 +1177,7 @@ function doSearch(){
   const DL2={'thu':'週四','fri':'週五','sat':'週六','sun':'週日'};
 
   if(!matches.length){
-    resList.innerHTML='<div style="color:var(--tx2);padding:8px">找不到格主</div>';
+    resList.innerHTML=plateResults(q)||'<div style="color:var(--tx2);padding:8px">找不到格主或車牌</div>';
   } else {
     resList.innerHTML = matches.map(([name,info])=>{
       const dayOrder=['thu','fri','sat','sun'];
@@ -1221,6 +1222,78 @@ function toggleMap(){
     btn.style.color='#000';
     refreshAll();
   }
+}
+
+/* ── 車輛：用 stall_keys 連到格位 ── */
+var vehicles=[];
+function esc(x){return String(x==null?'':x).replace(/[&<>"'`]/g,function(c){return '&#'+c.charCodeAt(0)+';';});}
+async function loadVehicles(){
+  try{
+    var all=[],page=0,size=1000;
+    while(true){
+      var r=await supaFetch('/vehicles?select=id,plate,stall_name,spot,is_temp,issuer,driver_name,driver_phone,stall_keys&order=id&limit='+size+'&offset='+(page*size));
+      if(!r.ok)throw new Error('HTTP '+r.status);
+      var rows=await r.json();
+      all=all.concat(rows);page++;
+      if(rows.length<size)break;
+    }
+    vehicles=all;
+    reopenStall();
+  }catch(e){console.error('Vehicle load error:',e);showToast('❌ 車輛資料讀取失敗，請重新整理');}
+}
+function reopenStall(){if(selKey){var p=pk(selKey);if(isMobile())openMobileSheet(selKey,p[0],p[1]);else renderPanel(selKey,p[0],p[1]);}}
+function vehicleHtml(key){
+  if(!me||me.role==='viewer')return '';
+  var owners=DAYS.map(function(d){return data[key]&&data[key][d]?(data[key][d].name||'').trim():'';}).filter(Boolean);
+  var linked=vehicles.filter(function(v){return (v.stall_keys||[]).indexOf(key)!==-1;});
+  var maybe=vehicles.filter(function(v){return !(v.stall_keys||[]).length&&owners.indexOf((v.driver_name||'').trim())!==-1;});
+  function row(v,btn){
+    return '<div style="margin-bottom:8px;padding-bottom:8px;border-bottom:1px solid rgba(56,139,253,.15)">'+
+      '<div class="vdr-row"><span class="vdr-lbl">車牌</span><span class="vdr-val" style="font-weight:700;font-size:16px">'+esc(v.plate)+(v.is_temp?' <span class="vdr-day">臨時</span>':'')+'</span></div>'+
+      '<div class="vdr-row"><span class="vdr-lbl">司機</span><span class="vdr-val">'+esc(v.driver_name)+'　'+esc(v.driver_phone)+'</span></div>'+
+      '<div class="vdr-row"><span class="vdr-lbl">攤名</span><span class="vdr-val">'+esc(v.stall_name)+'</span></div>'+btn+'</div>';
+  }
+  var h='<div class="vdr-section"><div class="vdr-section-title">🚗 車輛</div>';
+  h+=linked.map(function(v){return row(v,'<button class="btn-vdr-erase" onclick="unlinkVehicle('+v.id+',\''+key+'\')">移出這格</button>');}).join('');
+  if(!linked.length)h+='<div style="color:var(--tx2);font-size:13px;margin-bottom:8px">還沒有車輛</div>';
+  if(maybe.length)h+='<div style="color:var(--acc);font-size:13px;margin:6px 0">可能是這格的車（司機和格主同名）</div>'+
+    maybe.map(function(v){return row(v,'<button class="btn-vdr-edit" onclick="linkVehicle('+v.id+',\''+key+'\')">✓ 是這格的車</button>');}).join('');
+  h+='<div style="display:flex;gap:6px"><input class="fi" style="flex:1;min-width:0" placeholder="輸入車牌加到這格" onkeydown="if(event.key===\'Enter\')addPlate(this,\''+key+'\')"><button class="btn-vdr-edit" onclick="addPlate(this.previousElementSibling,\''+key+'\')">加入</button></div></div>';
+  return h;
+}
+async function setVehicleKeys(id,keys,ok){
+  var v=vehicles.find(function(x){return x.id===id;});
+  if(!v)return;
+  try{
+    var r=await supaFetch('/vehicles?id=eq.'+id,'PATCH',{stall_keys:keys});
+    if(!r.ok)throw new Error('HTTP '+r.status);
+    v.stall_keys=keys;showToast(ok);
+  }catch(e){showToast('❌ 沒有存到，請再試一次');}
+  reopenStall();
+}
+function linkVehicle(id,key){
+  var v=vehicles.find(function(x){return x.id===id;});
+  if(v&&(v.stall_keys||[]).indexOf(key)===-1)setVehicleKeys(id,(v.stall_keys||[]).concat(key),'✅ '+v.plate+' 已加到 '+fk(key));
+}
+function unlinkVehicle(id,key){
+  var v=vehicles.find(function(x){return x.id===id;});
+  if(v&&confirm('把 '+v.plate+' 移出 '+fk(key)+'？車輛登記資料會保留。'))setVehicleKeys(id,v.stall_keys.filter(function(k){return k!==key;}),'已移出');
+}
+function addPlate(inp,key){
+  var q=inp.value.toUpperCase().replace(/[^A-Z0-9]/g,'');
+  if(!q)return;
+  var v=vehicles.find(function(x){return x.plate===q;});
+  if(!v){showToast('找不到車牌 '+q+'，請先到車輛登記');return;}
+  if((v.stall_keys||[]).indexOf(key)!==-1){showToast(q+' 已經在這格');return;}
+  linkVehicle(v.id,key);
+}
+function plateResults(q){
+  var p=q.toUpperCase().replace(/[^A-Z0-9]/g,'');
+  if(p.length<3||!me||me.role==='viewer')return '';
+  return vehicles.filter(function(v){return v.plate.indexOf(p)!==-1;}).slice(0,8).map(function(v){
+    var pills=(v.stall_keys||[]).map(function(k){return '<span class="sri-pill" style="cursor:pointer" onclick="event.stopPropagation();document.getElementById(\'sr\').classList.remove(\'open\');jump(\''+esc(k)+'\')">'+esc(fk(k))+'</span>';}).join('');
+    return '<div class="sri"><div class="sri-n">🚗 '+esc(v.plate)+' <span style="color:var(--tx2);font-size:12px">'+esc(v.driver_name)+' '+esc(v.driver_phone)+'</span></div><div class="sri-s" style="flex-wrap:wrap">'+(pills||'<span style="color:var(--tx2)">還沒配對格位</span>')+'</div></div>';
+  }).join('');
 }
 
 function openMobileSheet(key,rowId,num){
@@ -1280,7 +1353,7 @@ function openMobileSheet(key,rowId,num){
     ${info.name?`<button class="btn btnd" onclick="del('${key}')">🗑 清除</button>`:''}
     ${oss}`;
   document.getElementById('mobileSheetBody').innerHTML=`
-    <div class="drws">${ds}</div>`+mOwnerHtml+mvhtml;
+    <div class="drws">${ds}</div>`+mOwnerHtml+mvhtml+vehicleHtml(key);
   sheet.classList.add('open');
 }
 
@@ -1798,11 +1871,12 @@ async function afterLogin(){
   me=r.data;
   document.body.classList.toggle('role-viewer',me.role==='viewer');
   document.getElementById('whoName').textContent='👤 '+me.display_name;
+  document.getElementById('carLink').style.display=me.role==='viewer'?'none':'';
   document.getElementById('staffLink').style.display=me.role==='admin'?'':'none';
   document.getElementById('loginScreen').style.display='none';
   document.getElementById('loginPwd').value='';
   if(me.role==='viewer'){enterMode('vendor');}
-  else{showModeScreen('admin');loadFromCloud();}
+  else{showModeScreen('admin');loadFromCloud();loadVehicles();}
   loadVendors();
   return true;
 }

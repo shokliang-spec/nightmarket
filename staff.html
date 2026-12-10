@@ -34,7 +34,7 @@ const URL_='https://evzqyplqbdrzikkvjtvh.supabase.co',KEY='eyJhbGciOiJIUzI1NiIsI
 const sb=supabase.createClient(URL_,KEY,{auth:{storage:sessionStorage,persistSession:true,autoRefreshToken:true,detectSessionInUrl:false}});
 const $=id=>document.getElementById(id),el=(t,x,c)=>{const e=document.createElement(t);if(x!=null)e.textContent=x;if(c)e.className=c;return e};
 const ROLE={admin:'管理員',staff:'管理室',viewer:'只看攤商'},TABLE={stalls:'格主',vendors:'攤商',vehicles:'車輛',staff:'帳號'},
-DAY={thu:'週四',fri:'週五',sat:'週六',sun:'週日'},F={name:'姓名',phone:'電話',address:'地址',stall_name:'攤名',plate:'車牌',driver_name:'司機',driver_phone:'電話',spot:'格位',products:'商品',contact_name:'聯絡人',contact_phone:'電話',photo_url:'照片',day_of_week:'星期',category:'類別',stall_type:'攤別'};
+DAY={thu:'週四',fri:'週五',sat:'週六',sun:'週日'},F={name:'姓名',phone:'電話',address:'地址',stall_name:'攤名',plate:'車牌',driver_name:'司機',driver_phone:'電話',spot:'格位',products:'商品',contact_name:'聯絡人',contact_phone:'電話',photo_url:'照片',day_of_week:'星期',category:'類別',stall_type:'攤別',stall_keys:'配對格位'};
 let me,staff=[],pwId,page=0;const SIZE=50;
 const say=(t,ok)=>{$('msg').textContent=t;$('msg').className='msg '+(ok?'good':'bad')};
 const call=async b=>{
@@ -62,8 +62,9 @@ const loadStaff=async()=>{
   }
 };
 const diff=r=>{
-  const o=r.old_data||{},n=r.new_data||{};
-  return Object.keys(F).filter(k=>(o[k]||'')!==(n[k]||'')).map(k=>r.action==='修改'?F[k]+'：'+(o[k]||'空白')+' → '+(n[k]||'空白'):F[k]+'：'+(n[k]||o[k])).join('；');
+  const flat=x=>Object.fromEntries(Object.entries(x||{}).map(([k,v])=>[k,Array.isArray(v)?v.map(t=>t.replace('|',' ')).join('、'):v]));
+  const o=flat(r.old_data),n=flat(r.new_data);
+  return Object.keys(F).filter(k=>String(o[k]||'')!==String(n[k]||'')).map(k=>r.action==='修改'?F[k]+'：'+(o[k]||'空白')+' → '+(n[k]||'空白'):F[k]+'：'+(n[k]||o[k])).join('；');
 };
 const loadLog=async reset=>{
   if(reset)page=0;
