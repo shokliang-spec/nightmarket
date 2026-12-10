@@ -31,8 +31,8 @@ const label=keys=>{const g={};keys.forEach(k=>{const [r,x]=k.split('|');(g[r]=g[
 const say=(t,ok)=>{$('msg').textContent=t;$('msg').className='msg '+(ok?'good':'bad')};
 const all=async(t,c,o)=>{let a=[];for(let i=0;;i+=1000){const r=await sb.from(t).select(c).order(o).range(i,i+999);if(r.error)throw r.error;a=a.concat(r.data);if(r.data.length<1000)return a}};
 const sug=v=>{const p=byPhone[digits(v.driver_phone)],m=byName[(v.driver_name||'').trim()];return p?{keys:[...p],why:'電話和攤商登錄相同'}:m?{keys:[...m],why:'司機和格主同名'}:null};
-const linked=v=>(v.stall_keys||[]).length>0,home=v=>/住戶/.test(v.stall_name||'');
-const groups={sug:['有建議',v=>!linked(v)&&!home(v)&&sug(v)],none:['沒有建議',v=>!linked(v)&&!home(v)&&!sug(v)],done:['已配對',linked],home:['住戶',v=>!linked(v)&&home(v)]};
+const linked=v=>(v.stall_keys||[]).length>0,home=v=>/住戶|辦公室/.test((v.stall_name||'')+(v.spot||''));
+const groups={sug:['有建議',v=>!linked(v)&&!home(v)&&sug(v)],none:['沒有建議',v=>!linked(v)&&!home(v)&&!sug(v)],done:['已配對',linked],home:['住戶、同事',v=>!linked(v)&&home(v)]};
 const save=async(v,keys,btn)=>{
   btn.disabled=true;
   const r=await sb.from('vehicles').update({stall_keys:keys}).eq('id',v.id).select('id');
