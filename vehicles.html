@@ -66,8 +66,8 @@ const draw=()=>{
 $('q').oninput=()=>{n=30;draw()};$('more').onclick=()=>{n+=30;draw()};
 (async()=>{
   const ses=(await sb.auth.getSession()).data.session;if(!ses){$('state').innerHTML='請先到<a href="./">格位地圖</a>登入，再按「車輛配對」。';return}
-  const r=await sb.from('staff').select('role,active').eq('user_id',ses.user.id).maybeSingle();
-  if(!r.data||!r.data.active||r.data.role==='viewer'){$('state').textContent='你的帳號沒有車輛權限。';return}
+  const r=await sb.from('staff').select('active,perms').eq('user_id',ses.user.id).maybeSingle();
+  if(!r.data||!r.data.active||!(r.data.perms||[]).includes('vehicles_edit')){$('state').textContent='你的帳號沒有改車輛的權限。';return}
   const [c,s,v]=await Promise.all([all('vehicles','id,plate,stall_name,spot,driver_name,driver_phone,stall_keys','id'),all('stalls','id,stall_key,name','id'),all('vendors','id,row_number,stall_number,contact_phone,plate,is_active','id')]);
   cars=c;
   s.forEach(x=>{const m=(x.name||'').trim();if(m&&x.stall_key)(byName[m]=byName[m]||new Set()).add(x.stall_key)});

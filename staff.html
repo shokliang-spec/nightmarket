@@ -10,7 +10,12 @@ h1{font-size:28px;margin:0}h2{font-size:21px;margin:34px 0 12px}a{color:#9fdcf0}
 label{display:block;font-size:14px;color:#b5ced7}input,select{width:100%;min-height:44px;padding:8px 12px;margin-top:4px;font:inherit;color:#f2f8fa;background:#04303f;border:1px solid #3b7388;border-radius:8px}
 button{min-height:44px;padding:0 16px;border:0;border-radius:8px;font:inherit;font-weight:700;background:#fff;color:#00526b;cursor:pointer}button.red{background:#ea5445;color:#fff}button:disabled{opacity:.5}
 .row{display:flex;flex-wrap:wrap;gap:10px;align-items:center;padding:12px 0;border-top:1px solid #2a6276}.row:first-child{border:0}.row>div:first-child{flex:1 1 180px}.row select{width:auto}.off{opacity:.6}
-small{color:#b5ced7;display:block;overflow-wrap:anywhere}.msg{min-height:24px;margin:10px 0 0;font-weight:700}.bad{color:#ffb3a8}.good{color:#9be8b4}[hidden]{display:none!important}
+small{color:#b5ced7;display:block;overflow-wrap:anywhere}
+.perm{margin-top:4px}.perm-head{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-bottom:8px}.perm-head span{font-size:14px;color:#b5ced7;margin-right:auto}
+.perm-head button{min-height:36px;padding:0 12px;font-size:14px;background:#04303f;color:#cfe9f1;border:1px solid #3b7388}
+.perm-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:8px}.perm-item{background:#04303f;border:1px solid #2a6276;border-radius:8px;padding:8px 10px}
+.perm-item b{display:block;font-size:14px;margin-bottom:4px}.perm-item label{display:inline-flex;align-items:center;gap:6px;margin-right:14px;font-size:15px;color:#f2f8fa;cursor:pointer;min-height:36px}
+.perm-item input{width:20px;height:20px;min-height:0;margin:0;accent-color:#9fdcf0}.perm-edit{flex-basis:100%;background:#0a3a4a;border-radius:10px;padding:12px}.msg{min-height:24px;margin:10px 0 0;font-weight:700}.bad{color:#ffb3a8}.good{color:#9be8b4}[hidden]{display:none!important}
 </style></head><body><div class="in">
 <header><h1>帳號管理</h1><a href="./">回格位地圖</a></header>
 <p id="state">載入中…</p>
@@ -20,8 +25,7 @@ small{color:#b5ced7;display:block;overflow-wrap:anywhere}.msg{min-height:24px;ma
     <label>姓名<input id="aName" placeholder="例：王小美" maxlength="30" required></label>
     <label>帳號（英文小寫或數字）<input id="aUser" placeholder="例：amy" pattern="[A-Za-z0-9_]{3,20}" autocapitalize="none" autocomplete="off" required></label>
     <label>密碼（至少 8 個字）<input id="aPw" type="password" minlength="8" autocomplete="new-password" required></label>
-    <label>權限<select id="aRole"><option value="staff">管理室：格位、攤商、車輛</option><option value="viewer">只看攤商資料</option><option value="admin">管理員：全部，含帳號管理</option></select></label>
-  </div><button style="margin-top:14px">新增</button></form>
+  </div><div class="perm" id="aPerm"></div><button style="margin-top:14px">新增</button></form>
   <p class="msg" id="msg" role="status"></p>
   <h2>所有帳號</h2><div class="box" id="list"></div>
   <form class="box" id="pwForm" hidden style="margin-top:12px"><label><span id="pwFor"></span>的新密碼（至少 8 個字）<input id="pwNew" type="password" minlength="8" autocomplete="new-password" required></label><p style="margin:12px 0 0"><button>儲存新密碼</button> <button type="button" id="pwCancel">取消</button></p></form>
@@ -33,6 +37,16 @@ small{color:#b5ced7;display:block;overflow-wrap:anywhere}.msg{min-height:24px;ma
 const URL_='https://evzqyplqbdrzikkvjtvh.supabase.co',KEY='eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImV2enF5cGxxYmRyemlra3ZqdHZoIiwicm9sZSI6ImFub24iLCJpYXQiOjE3NzkzODQ2MDAsImV4cCI6MjA5NDk2MDYwMH0.6GBy9iaanu3-ghBaJGdcFRQfOuMaDtP2RouwUIgMEek';
 const sb=supabase.createClient(URL_,KEY,{auth:{storage:sessionStorage,persistSession:true,autoRefreshToken:true,detectSessionInUrl:false}});
 const $=id=>document.getElementById(id),el=(t,x,c)=>{const e=document.createElement(t);if(x!=null)e.textContent=x;if(c)e.className=c;return e};
+const GROUPS=[['格位',[['stalls_view','看'],['stalls_edit','改']]],['攤商',[['vendors_view','看'],['vendors_edit','改']]],['車輛',[['vehicles_view','看'],['vehicles_edit','改']]],['帳號',[['staff_admin','管理帳號、看紀錄']]]];
+const ALL=GROUPS.flatMap(g=>g[1].map(x=>x[0]));
+const permText=p=>{p=p||[];if(ALL.every(k=>p.includes(k)))return '全部權限';const t=GROUPS.map(([n,items])=>{const has=items.filter(([k])=>p.includes(k)).map(([,l])=>l);if(!has.length)return '';if(n==='帳號')return '管理帳號';return n+(has.includes('改')?'（看、改）':'（看）')}).filter(Boolean);return t.length?t.join('、'):'沒有任何權限'};
+const picker=(init,uid)=>{const wrap=el('div'),head=el('div',null,'perm-head'),grid=el('div',null,'perm-grid');head.append(el('span','權限（可複選）'));
+  const all=el('button','全選'),none=el('button','全不選');all.type=none.type='button';head.append(all,none);const boxes={};
+  for(const [name,items] of GROUPS){const it=el('div',null,'perm-item');it.append(el('b',name));for(const [k,l] of items){const lb=el('label'),cb=el('input');cb.type='checkbox';cb.value=k;cb.id=uid+'_'+k;cb.checked=(init||[]).includes(k);boxes[k]=cb;lb.append(cb,document.createTextNode(l));it.append(lb)}grid.append(it)}
+  for(const t of ['stalls','vendors','vehicles']){const v=boxes[t+'_view'],e=boxes[t+'_edit'];e.onchange=()=>{if(e.checked)v.checked=true};v.onchange=()=>{if(!v.checked)e.checked=false}}
+  all.onclick=()=>Object.values(boxes).forEach(b=>b.checked=true);none.onclick=()=>Object.values(boxes).forEach(b=>b.checked=false);
+  wrap.append(head,grid);return {node:wrap,get:()=>ALL.filter(k=>boxes[k].checked)}};
+let addPicker;
 const ROLE={admin:'管理員',staff:'管理室',viewer:'只看攤商'},TABLE={stalls:'格主',vendors:'攤商',vehicles:'車輛',staff:'帳號'},
 DAY={thu:'週四',fri:'週五',sat:'週六',sun:'週日'},F={name:'姓名',phone:'電話',address:'地址',stall_name:'攤名',plate:'車牌',driver_name:'司機',driver_phone:'電話',spot:'格位',products:'商品',contact_name:'聯絡人',contact_phone:'電話',photo_url:'照片',day_of_week:'星期',category:'類別',stall_type:'攤別',stall_keys:'配對格位'};
 let me,staff=[],pwId,page=0;const SIZE=50;
@@ -50,13 +64,16 @@ const loadStaff=async()=>{
   staff=r.data;const box=$('list');box.replaceChildren();
   const who=$('fWho').value;$('fWho').replaceChildren(new Option('全部的人',''),...staff.map(s=>new Option(s.display_name,s.user_id)),new Option('公開表單','form'));$('fWho').value=who;
   for(const s of staff){
-    const row=el('div',null,'row'+(s.active?'':' off')),info=el('div');info.append(el('b',s.display_name),el('small','帳號 '+s.username+(s.active?'':'（已停用）')));row.append(info);
-    if(s.user_id===me.user_id)row.append(el('span','管理員（你）'));
+    const row=el('div',null,'row'+(s.active?'':' off')),info=el('div');info.append(el('b',s.display_name),el('small','帳號 '+s.username+(s.active?'':'（已停用）')),el('small','權限：'+permText(s.perms)));row.append(info);
+    if(s.user_id===me.user_id)row.append(el('span','（你自己）'));
     else{
-      const sel=el('select');sel.setAttribute('aria-label',s.display_name+'的權限');for(const k in ROLE)sel.add(new Option(ROLE[k],k));sel.value=s.role;
-      sel.onchange=async()=>{sel.disabled=true;if(await call({action:'update',user_id:s.user_id,role:sel.value}))say('已更新 '+s.display_name+' 的權限',1);loadStaff();loadLog(true)};
+      const edit=el('button','改權限');
+      edit.onclick=()=>{if(row.querySelector('.perm-edit')){row.querySelector('.perm-edit').remove();return}
+        const box2=el('div',null,'perm-edit'),pk=picker(s.perms,'e'+s.user_id.slice(0,8)),save=el('button','儲存權限'),cancel=el('button','取消');save.type=cancel.type='button';save.style.marginTop='10px';cancel.style.marginLeft='8px';
+        save.onclick=async()=>{const p=pk.get();if(!p.length&&!confirm('沒有勾任何權限，這個人登入後什麼都不能用。確定嗎？'))return;save.disabled=true;if(await call({action:'update',user_id:s.user_id,perms:p}))say('已更新 '+s.display_name+' 的權限',1);loadStaff();loadLog(true)};
+        cancel.onclick=()=>box2.remove();box2.append(pk.node,save,cancel);row.append(box2)};
       const off=el('button',s.active?'停用':'恢復',s.active?'red':'');off.onclick=async()=>{off.disabled=true;if(await call({action:'update',user_id:s.user_id,active:!s.active}))say(s.display_name+(s.active?' 已停用':' 已恢復'),1);loadStaff();loadLog(true)};
-      row.append(sel,off);
+      row.append(edit,off);
     }
     const pw=el('button','改密碼');pw.onclick=()=>{pwId=s.user_id;$('pwFor').textContent=s.display_name;$('pwForm').hidden=false;$('pwNew').value='';$('pwNew').focus()};row.append(pw);box.append(row);
   }
@@ -83,14 +100,16 @@ const loadLog=async reset=>{
   $('more').hidden=r.data.length<SIZE;
 };
 $('addForm').onsubmit=async e=>{e.preventDefault();const b=e.submitter||$('addForm').querySelector('button');b.disabled=true;
-  if(await call({action:'create',username:$('aUser').value.trim(),display_name:$('aName').value.trim(),password:$('aPw').value,role:$('aRole').value})){say('已新增 '+$('aName').value,1);$('addForm').reset();loadStaff();loadLog(true)}b.disabled=false};
+  const perms=addPicker.get();if(!perms.length){say('請至少勾一項權限');b.disabled=false;return}
+  if(await call({action:'create',username:$('aUser').value.trim(),display_name:$('aName').value.trim(),password:$('aPw').value,perms})){say('已新增 '+$('aName').value,1);$('addForm').reset();resetAdd();loadStaff();loadLog(true)}b.disabled=false};
+const resetAdd=()=>{addPicker=picker(['stalls_view','stalls_edit','vendors_view','vendors_edit','vehicles_view','vehicles_edit'],'a');$('aPerm').replaceChildren(addPicker.node)};resetAdd();
 $('pwForm').onsubmit=async e=>{e.preventDefault();if(await call({action:'password',user_id:pwId,password:$('pwNew').value})){say('密碼已更新',1);$('pwForm').hidden=true;loadLog(true)}$('pwNew').value=''};
 $('pwCancel').onclick=()=>{$('pwForm').hidden=true};$('more').onclick=()=>{page++;loadLog()};
 let t;$('fWho').onchange=$('fAct').onchange=()=>loadLog(true);$('fQ').oninput=()=>{clearTimeout(t);t=setTimeout(()=>loadLog(true),400)};
 (async()=>{
   const ses=(await sb.auth.getSession()).data.session;if(!ses){$('state').innerHTML='請先到<a href="./">格位地圖</a>登入，再按「帳號管理」。';return}
   const r=await sb.from('staff').select('*').eq('user_id',ses.user.id).maybeSingle();
-  if(!r.data||!r.data.active||r.data.role!=='admin'){$('state').textContent='只有管理員可以看這一頁。';return}
+  if(!r.data||!r.data.active||!(r.data.perms||[]).includes('staff_admin')){$('state').textContent='只有有「管理帳號」權限的人可以看這一頁。';return}
   me=r.data;$('state').hidden=true;$('main').hidden=false;loadStaff();loadLog(true);
 })().catch(()=>{$('state').textContent='連線失敗，請重新整理。'});
 }</script></body></html>

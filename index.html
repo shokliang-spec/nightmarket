@@ -308,7 +308,7 @@ body{background:var(--bg);color:var(--tx);font-family:'Noto Sans TC',sans-serif;
 #loginBtn:disabled{opacity:.5}
 .who{display:flex;align-items:center;gap:6px;flex-shrink:0;font-size:13px;color:var(--tx3)}
 .who a,.who button{background:var(--sur2);border:1px solid var(--bdr);border-radius:6px;color:var(--tx);font:inherit;padding:5px 10px;cursor:pointer;text-decoration:none;white-space:nowrap}
-body.role-viewer .vdr-actions,body.role-viewer .csv-hide-mobile{display:none!important}
+body.no-vendors-edit .vdr-actions,body.no-stalls-edit .csv-hide-mobile,body.no-stalls-edit .owner-edit,body.no-vehicles-edit .veh-edit{display:none!important}
 </style>
 </head>
 <body>
@@ -1017,14 +1017,14 @@ function renderPanel(key,rowId,num){
     });
     vhtml+='</div>';
   }
-  const ownerHtml = vmode==='vendor' ? '' : `
+  const ownerHtml = (vmode==='vendor'||!can('stalls_view')) ? '' : `
     <div class="divider"></div>
     <div class="subt">${DL[today]} 格主資料</div>
-    <div class="fg"><label class="fl">姓名</label><input class="fi" id="fn" placeholder="格主姓名" value="${info.name||''}"></div>
-    <div class="fg"><label class="fl">電話</label><input class="fi" id="fp" placeholder="聯絡電話" value="${info.phone||''}"></div>
-    <div class="fg"><label class="fl">地址</label><input class="fi" id="fa" placeholder="聯絡地址" value="${info.address||''}"></div>
-    <button class="btn btnp" onclick="save('${key}')">💾 儲存</button>
-    ${info.name?`<button class="btn btnd" onclick="del('${key}')">🗑 清除</button>`:''}
+    <div class="fg"><label class="fl">姓名</label><input class="fi" id="fn" ${can('stalls_edit')?'':'readonly'} placeholder="格主姓名" value="${info.name||''}"></div>
+    <div class="fg"><label class="fl">電話</label><input class="fi" id="fp" ${can('stalls_edit')?'':'readonly'} placeholder="聯絡電話" value="${info.phone||''}"></div>
+    <div class="fg"><label class="fl">地址</label><input class="fi" id="fa" ${can('stalls_edit')?'':'readonly'} placeholder="聯絡地址" value="${info.address||''}"></div>
+    <button class="btn btnp owner-edit" onclick="save('${key}')">💾 儲存</button>
+    ${info.name?`<button class="btn btnd owner-edit" onclick="del('${key}')">🗑 清除</button>`:''}
     ${oss}`;
   document.getElementById('pb').innerHTML=`
     <div class="drws">${ds}</div>
@@ -1251,7 +1251,7 @@ async function loadVehicles(){
 }
 function reopenStall(){if(selKey){var p=pk(selKey);if(isMobile())openMobileSheet(selKey,p[0],p[1]);else renderPanel(selKey,p[0],p[1]);}}
 function vehicleHtml(key){
-  if(!me||me.role==='viewer')return '';
+  if(!can('vehicles_view'))return '';
   var owners=DAYS.map(function(d){return data[key]&&data[key][d]?(data[key][d].name||'').trim():'';}).filter(Boolean);
   var linked=vehicles.filter(function(v){return (v.stall_keys||[]).indexOf(key)!==-1;});
   var plates=(vendorData[key]||[]).map(function(x){return x.plate;}).filter(Boolean);
@@ -1264,11 +1264,11 @@ function vehicleHtml(key){
   }
   var h='<div class="vdr-section"><div class="vdr-section-title">🚗 車輛</div>';
   if(linked.length>1)h+='<div style="color:var(--acc);font-size:13px;margin-bottom:8px">⚠️ 這格有 '+linked.length+' 台車，一個攤位限一台</div>';
-  h+=linked.map(function(v){return row(v,'<button class="btn-vdr-erase" onclick="unlinkVehicle('+v.id+',\''+key+'\')">移出這格</button>');}).join('');
+  h+=linked.map(function(v){return row(v,'<button class="btn-vdr-erase veh-edit" onclick="unlinkVehicle('+v.id+',\''+key+'\')">移出這格</button>');}).join('');
   if(!linked.length)h+='<div style="color:var(--tx2);font-size:13px;margin-bottom:8px">還沒有車輛</div>';
   if(maybe.length)h+='<div style="color:var(--acc);font-size:13px;margin:6px 0">可能是這格的車（攤商填的車牌，或司機和格主同名）</div>'+
-    maybe.map(function(v){return row(v,'<button class="btn-vdr-edit" onclick="linkVehicle('+v.id+',\''+key+'\')">✓ 是這格的車</button>');}).join('');
-  h+='<div style="display:flex;gap:6px"><input class="fi" style="flex:1;min-width:0" placeholder="輸入車牌加到這格" onkeydown="if(event.key===\'Enter\')addPlate(this,\''+key+'\')"><button class="btn-vdr-edit" onclick="addPlate(this.previousElementSibling,\''+key+'\')">加入</button></div></div>';
+    maybe.map(function(v){return row(v,'<button class="btn-vdr-edit veh-edit" onclick="linkVehicle('+v.id+',\''+key+'\')">✓ 是這格的車</button>');}).join('');
+  h+='<div class="veh-edit" style="display:flex;gap:6px"><input class="fi" style="flex:1;min-width:0" placeholder="輸入車牌加到這格" onkeydown="if(event.key===\'Enter\')addPlate(this,\''+key+'\')"><button class="btn-vdr-edit" onclick="addPlate(this.previousElementSibling,\''+key+'\')">加入</button></div></div>';
   return h;
 }
 async function setVehicleKeys(id,keys,ok){
@@ -1301,7 +1301,7 @@ function addPlate(inp,key){
 }
 function plateResults(q){
   var p=q.toUpperCase().replace(/[^A-Z0-9]/g,'');
-  if(p.length<3||!me||me.role==='viewer')return '';
+  if(p.length<3||!can('vehicles_view'))return '';
   return vehicles.filter(function(v){return v.plate.indexOf(p)!==-1;}).slice(0,8).map(function(v){
     var pills=(v.stall_keys||[]).map(function(k){return '<span class="sri-pill" style="cursor:pointer" onclick="event.stopPropagation();document.getElementById(\'sr\').classList.remove(\'open\');jump(\''+esc(k)+'\')">'+esc(fk(k))+'</span>';}).join('');
     return '<div class="sri"><div class="sri-n">🚗 '+esc(v.plate)+' <span style="color:var(--tx2);font-size:12px">'+esc(v.driver_name)+' '+esc(v.driver_phone)+'</span></div><div class="sri-s" style="flex-wrap:wrap">'+(pills||'<span style="color:var(--tx2)">還沒配對格位</span>')+'</div></div>';
@@ -1356,14 +1356,14 @@ function openMobileSheet(key,rowId,num){
     });
     mvhtml+='</div>';
   }
-  const mOwnerHtml = vmode==='vendor' ? '' : `
+  const mOwnerHtml = (vmode==='vendor'||!can('stalls_view')) ? '' : `
     <div class="divider"></div>
     <div class="subt">${DL[today]} 格主資料</div>
-    <div class="fg"><label class="fl">姓名</label><input class="fi" id="mfn" placeholder="格主姓名" value="${info.name||''}"></div>
-    <div class="fg"><label class="fl">電話</label><input class="fi" id="mfp" placeholder="聯絡電話" value="${info.phone||''}"></div>
-    <div class="fg"><label class="fl">地址</label><input class="fi" id="mfa" placeholder="聯絡地址" value="${info.address||''}"></div>
-    <button class="btn btnp" onclick="save('${key}')">💾 儲存</button>
-    ${info.name?`<button class="btn btnd" onclick="del('${key}')">🗑 清除</button>`:''}
+    <div class="fg"><label class="fl">姓名</label><input class="fi" id="mfn" ${can('stalls_edit')?'':'readonly'} placeholder="格主姓名" value="${info.name||''}"></div>
+    <div class="fg"><label class="fl">電話</label><input class="fi" id="mfp" ${can('stalls_edit')?'':'readonly'} placeholder="聯絡電話" value="${info.phone||''}"></div>
+    <div class="fg"><label class="fl">地址</label><input class="fi" id="mfa" ${can('stalls_edit')?'':'readonly'} placeholder="聯絡地址" value="${info.address||''}"></div>
+    <button class="btn btnp owner-edit" onclick="save('${key}')">💾 儲存</button>
+    ${info.name?`<button class="btn btnd owner-edit" onclick="del('${key}')">🗑 清除</button>`:''}
     ${oss}`;
   document.getElementById('mobileSheetBody').innerHTML=`
     <div class="drws">${ds}</div>`+mOwnerHtml+mvhtml+vehicleHtml(key);
@@ -1895,7 +1895,7 @@ var me = null;
 
 function showLogin(msg){
   me = null;
-  document.body.classList.remove('role-viewer');
+  document.body.classList.remove('no-stalls-edit','no-vendors-edit','no-vehicles-edit');
   document.getElementById('modeScreen').style.display='none';
   document.getElementById('loginScreen').style.display='flex';
   document.getElementById('loginPwd').value='';
@@ -1924,22 +1924,30 @@ async function doLogin(){
 async function afterLogin(){
   var ses=(await sb.auth.getSession()).data.session;
   if(!ses){showLogin();return false;}
-  var r=await sb.from('staff').select('username,display_name,role,active').eq('user_id',ses.user.id).maybeSingle();
+  var r=await sb.from('staff').select('username,display_name,role,active,perms').eq('user_id',ses.user.id).maybeSingle();
   if(r.error){showLogin('連線失敗，請再試一次');return false;}
   if(!r.data||!r.data.active){await sb.auth.signOut();showLogin('此帳號未開通或已停用');return false;}
-  me=r.data;
-  document.body.classList.toggle('role-viewer',me.role==='viewer');
+  me=r.data;me.perms=me.perms||[];
+  if(!can('stalls_view')&&!can('vendors_view')){
+    if(can('vehicles_edit')){location.href='vehicles.html';return true;}
+    await sb.auth.signOut();showLogin(can('vehicles_view')?'你的帳號只有看車輛的權限，請到車輛登記的「管理」頁查看':'這個帳號還沒有開任何權限，請找管理員');return false;
+  }
+  ['stalls','vendors','vehicles'].forEach(function(t){document.body.classList.toggle('no-'+t+'-edit',!can(t+'_edit'));});
   document.getElementById('whoName').textContent='👤 '+me.display_name;
-  document.getElementById('carLink').style.display=me.role==='viewer'?'none':'';
-  document.getElementById('staffLink').style.display=me.role==='admin'?'':'none';
+  document.getElementById('carLink').style.display=can('vehicles_edit')?'':'none';
+  document.getElementById('staffLink').style.display=can('staff_admin')?'':'none';
   document.getElementById('loginScreen').style.display='none';
   document.getElementById('loginPwd').value='';
-  if(me.role==='viewer'){enterMode('vendor');}
-  else{showModeScreen('admin');loadFromCloud();loadVehicles();}
-  loadVendors();
+  document.querySelectorAll('.vmode-btn').forEach(function(b){var m=b.dataset.vmode;b.style.display=(m==='owner'&&!can('stalls_view'))||(m==='vendor'&&!can('vendors_view'))||(m==='both'&&!(can('stalls_view')&&can('vendors_view')))?'none':'';});
+  if(can('stalls_view'))loadFromCloud();
+  if(can('vehicles_view'))loadVehicles();
+  if(can('vendors_view'))loadVendors();
+  if(can('stalls_view')&&can('vendors_view'))showModeScreen('admin');
+  else enterMode(can('stalls_view')?'owner':'vendor');
   return true;
 }
 
+function can(p){return !!(me&&me.perms&&me.perms.indexOf(p)!==-1);}
 function showModeScreen(role){
   // admin 顯示全部按鈕，vendor 只顯示攤商
   document.getElementById('modeOwnerBtn').style.display = (role==='admin') ? 'flex' : 'none';
@@ -1953,7 +1961,7 @@ function enterMode(mode){
     b.classList.toggle('active', b.dataset.vmode===mode);
   });
   // 攤商模式或 vendor 帳號：隱藏切換按鈕
-  document.getElementById('vmodeTabs').style.display = (mode==='vendor' || (me && me.role==='viewer')) ? 'none' : 'flex';
+  document.getElementById('vmodeTabs').style.display = (me && can('stalls_view') && can('vendors_view')) ? 'flex' : 'none';
   // 更新統計標籤
   var isVendor = (mode==='vendor');
   document.getElementById('fcLabel').textContent = isVendor ? '有攤商' : '已填';
